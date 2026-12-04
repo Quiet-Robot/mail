@@ -20,7 +20,7 @@ resource "cloudflare_dns_record" "mx" {
   type     = "MX"
   content  = each.value
   priority = 10
-  ttl      = 3600
+  ttl      = 300
   comment  = local.comment
 }
 

@@ -6,8 +6,10 @@ cd "$(dirname "$0")/../infra"
 
 case "${1:-}" in
 plan | apply)
-	resources=$(terraform state list)
-	if [ -z "$resources" ] && [ ! -f imports.tf ]; then
+	# state list fails until the first apply has written a state; state pull prints nothing.
+	state=$(terraform state pull)
+	resources=$(printf '%s' "$state" | jq '.resources // [] | length')
+	if [ "${resources:-0}" -eq 0 ] && [ ! -f imports.tf ]; then
 		echo "The state is empty and infra/imports.tf is missing: run 'make import' first." >&2
 		exit 1
 	fi

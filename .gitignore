@@ -1,0 +1,9 @@
+infra/.terraform/
+infra/.terraform-test/
+infra/terraform.tfstate
+infra/terraform.tfstate.backup
+infra/.terraform.tfstate.lock.info
+infra/*.tfplan
+infra/imports.tf
+.env
+.env.*

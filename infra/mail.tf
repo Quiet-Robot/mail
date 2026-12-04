@@ -8,8 +8,16 @@ locals {
   zone_id = data.cloudflare_zone.mail.id
   comment = "Managed by Terraform in Quiet-Robot/mail"
 
+  dkim_records = merge(
+    { (var.mail.dkim.selector) = var.mail.dkim.record },
+    { for sender in values(var.mail.senders) : sender.dkim.selector => sender.dkim.record },
+  )
+
   # A TXT string holds at most 255 bytes (RFC 1035 §3.3).
-  dkim_content = join(" ", [for s in regexall(".{1,255}", var.mail.dkim.record) : "\"${s}\""])
+  dkim_content = {
+    for selector, record in local.dkim_records :
+    selector => join(" ", [for s in regexall(".{1,255}", record) : "\"${s}\""])
+  }
 }
 
 resource "cloudflare_dns_record" "mx" {
@@ -37,7 +45,32 @@ resource "cloudflare_dns_record" "dkim" {
   zone_id = local.zone_id
   name    = "${var.mail.dkim.selector}._domainkey.${var.zone_name}"
   type    = "TXT"
-  content = local.dkim_content
+  content = local.dkim_content[var.mail.dkim.selector]
+  ttl     = 3600
+  comment = local.comment
+}
+
+# A sender signs as the zone itself with its own key, which is what adkim=s asks for.
+resource "cloudflare_dns_record" "sender_dkim" {
+  for_each = var.mail.senders
+
+  zone_id = local.zone_id
+  name    = "${each.value.dkim.selector}._domainkey.${var.zone_name}"
+  type    = "TXT"
+  content = local.dkim_content[each.value.dkim.selector]
+  ttl     = 3600
+  comment = local.comment
+}
+
+# The envelope-from name is an alias, so the sender keeps its MX and SPF current itself.
+resource "cloudflare_dns_record" "sender_return_path" {
+  for_each = var.mail.senders
+
+  zone_id = local.zone_id
+  name    = "${each.value.return_path.name}.${var.zone_name}"
+  type    = "CNAME"
+  content = each.value.return_path.target
+  proxied = false
   ttl     = 3600
   comment = local.comment
 }

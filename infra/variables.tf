@@ -18,6 +18,16 @@ variable "mail" {
       selector = string
       record   = string
     })
+    senders = map(object({
+      dkim = object({
+        selector = string
+        record   = string
+      })
+      return_path = object({
+        name   = string
+        target = string
+      })
+    }))
     dmarc = object({
       p     = string
       sp    = string
@@ -47,6 +57,17 @@ variable "mail" {
   validation {
     condition     = can(regex("^v=DKIM1;", var.mail.dkim.record))
     error_message = "mail.dkim.record must be the record text, starting \"v=DKIM1;\"."
+  }
+
+  # RFC 6376 §3.6.1 requires only the p= tag, and a sender's record is published as issued.
+  validation {
+    condition     = alltrue([for s in values(var.mail.senders) : can(regex("(^|;)\\s*p=", s.dkim.record))])
+    error_message = "Each mail.senders dkim.record must be the record text, with a p= tag."
+  }
+
+  validation {
+    condition     = length(distinct(concat([var.mail.dkim.selector], [for s in values(var.mail.senders) : s.dkim.selector]))) == 1 + length(var.mail.senders)
+    error_message = "mail.dkim.selector and each mail.senders dkim.selector must differ: two keys cannot share a name."
   }
 
   validation {

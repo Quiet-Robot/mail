@@ -22,7 +22,7 @@ test: ## check formatting, then test the Terraform and the Worker; needs no cred
 	$(TEST) test
 	node --test "edge/*.test.js"
 
-import: ## write infra/imports.tf so the first apply adopts the records the zone holds
+import: ## write infra/imports.tf so the next apply adopts the records the zone already holds
 	tmp=$$(mktemp) && $(OP_RUN) scripts/import.sh > "$$tmp" && mv "$$tmp" infra/imports.tf && cat infra/imports.tf
 
 plan: ## show what apply would change

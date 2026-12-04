@@ -24,6 +24,20 @@ if [ "$status" = 200 ]; then
 	tr -d '\r' < "$tmp/policy" | grep -qx "mode: $mode" || fail "the policy at $url is not in mode $mode"
 fi
 
+# Each record backs one DMARC check, so losing one shows nowhere else until the other breaks too.
+check_sender() {
+	live=$(dig +short TXT "$2._domainkey.$zone" | sed 's/" "//g; s/^"//; s/"$//')
+	[ "$live" = "$3" ] || fail "$2._domainkey.$zone does not hold the DKIM key declared for $1"
+	live=$(dig +short CNAME "$4.$zone")
+	[ "$live" = "$5." ] || fail "$4.$zone points at '$live', want $5 for $1"
+}
+
+jq -r '.mail.senders | to_entries[] | [.key, .value.dkim.selector, .value.dkim.record, .value.return_path.name, .value.return_path.target] | @tsv' \
+	infra/mail.auto.tfvars.json > "$tmp/senders"
+while IFS='	' read -r sender selector record name target; do
+	check_sender "$sender" "$selector" "$record" "$name" "$target"
+done < "$tmp/senders"
+
 records=$(dig +short TXT "_dmarc.$zone" | grep -c '^"v=DMARC1' || true)
 [ "$records" = 1 ] || fail "_dmarc.$zone holds $records DMARC records, want 1"
 

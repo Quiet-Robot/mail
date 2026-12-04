@@ -10,6 +10,8 @@ The DNS records that protect mail sent as `@quietrobot.ai`, as Terraform. They c
 |---|---|---|
 | SPF | `quietrobot.ai` | which servers may send as the domain |
 | DKIM | `google._domainkey` | the public key that checks each message's signature |
+| DKIM, Resend | `resend._domainkey` | the same, for mail the app sends through Resend |
+| Return path, Resend | `rsend` | an alias to Resend, which answers for the bounce address of that mail |
 | DMARC | `_dmarc` | what to do with a message that fails both, and where to send reports |
 | MTA-STS | `_mta-sts`, `mta-sts.quietrobot.ai` | deliver only over verified TLS, and only to the listed MX hosts |
 | TLS-RPT | `_smtp._tls` | where to report deliveries that failed TLS |
@@ -36,5 +38,8 @@ make probe   # the live records, the way a sending server sees them
 make plan    # plan and apply need the owner's credentials
 make apply
 ```
+
+A second sender is an entry under `senders`. When its records are already in the zone, run `make import` before
+`make apply`, so the apply adopts them instead of adding a second copy.
 
 The check above runs `make test` and `make probe` on every push and once a day.

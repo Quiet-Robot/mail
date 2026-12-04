@@ -43,3 +43,6 @@ A second sender is an entry under `senders`. When its records are already in the
 `make apply`, so the apply adopts them instead of adding a second copy.
 
 The check above runs `make test` and `make probe` on every push and once a day.
+
+Change a record here, never in the Cloudflare dashboard. The probe compares each live record with the declaration, so
+a hand edit fails the check within a day, and the next apply reverts it.

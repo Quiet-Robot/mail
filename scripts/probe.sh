@@ -1,4 +1,5 @@
 #!/bin/sh
+# Compares what the zone answers with infra/mail.auto.tfvars.json, so a record edited by hand fails the daily check.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -13,33 +14,85 @@ fail() {
 	failures=$((failures + 1))
 }
 
-status=$(curl -sS -m 15 -o "$tmp/policy" -D "$tmp/headers" -w '%{http_code}' "$url") || status=000
-[ "$status" = 200 ] || fail "$url answered $status, want 200"
-# Sending servers fetch the policy from datacenters, which Bot Fight Mode challenges.
-if grep -qi '^cf-mitigated:' "$tmp/headers" 2>/dev/null; then
-	fail "$url was challenged by Cloudflare: turn Bot Fight Mode off for the zone"
-fi
-if [ "$status" = 200 ]; then
-	mode=$(jq -er .mail.mta_sts.mode infra/mail.auto.tfvars.json)
-	tr -d '\r' < "$tmp/policy" | grep -qx "mode: $mode" || fail "the policy at $url is not in mode $mode"
-fi
+declared() {
+	jq -er "$1" infra/mail.auto.tfvars.json
+}
 
+# One TXT record per line, its 255-byte strings joined.
+txt() {
+	dig +short TXT "$1" | sed 's/" "//g; s/^"//; s/"$//; s/\\;/;/g'
+}
+
+# $1 name, $2 what starts the record, $3 the declared text, $4 what to call it.
+# A second record with the same start fails too: two SPF records void both (RFC 7208 §4.5).
+check_txt() {
+	live=$(txt "$1" | grep "^$2" || true)
+	[ "$live" = "$3" ] || fail "$1 does not hold the declared $4"
+}
+
+# $1 name, $2 the record's version tag, then each tag=value it must carry.
+# Tags are compared one by one, as a receiver reads them. Two records void the policy (RFC 7489 §6.6.3).
+check_tagged_txt() {
+	txt "$1" | grep "^$2" > "$tmp/records" || true
+	count=$(grep -c . "$tmp/records" || true)
+	if [ "$count" != 1 ]; then
+		fail "$1 holds $count $2 records, want 1"
+		return 0
+	fi
+	tr -d ' ' < "$tmp/records" | tr ';' '\n' > "$tmp/tags"
+	owner=$1
+	shift 2
+	for tag; do
+		grep -qxF "$tag" "$tmp/tags" || fail "$owner does not carry $tag"
+	done
+}
+
+check_mx() {
+	live=$(dig +short MX "$zone" | sed 's/^[0-9]* //; s/\.$//' | LC_ALL=C sort | paste -sd' ' -)
+	[ "$live" = "$mx" ] || fail "$zone has MX '$live', want '$mx'"
+}
+
+check_policy() {
+	status=$(curl -sS -m 15 -o "$tmp/policy" -D "$tmp/headers" -w '%{http_code}' "$url") || status=000
+	[ "$status" = 200 ] || fail "$url answered $status, want 200"
+	# Sending servers fetch the policy from datacenters, which Bot Fight Mode challenges.
+	if grep -qi '^cf-mitigated:' "$tmp/headers" 2>/dev/null; then
+		fail "$url was challenged by Cloudflare: turn Bot Fight Mode off for the zone"
+	fi
+	[ "$status" = 200 ] || return 0
+	tr -d '\r' < "$tmp/policy" > "$tmp/lines"
+	for line in "version: STSv1" "mode: $(declared .mail.mta_sts.mode)" "max_age: $(declared .mail.mta_sts.max_age)"; do
+		grep -qxF "$line" "$tmp/lines" || fail "the policy at $url lacks '$line'"
+	done
+	live=$(sed -n 's/^mx: //p' "$tmp/lines" | LC_ALL=C sort | paste -sd' ' -)
+	[ "$live" = "$mx" ] || fail "the policy at $url lists mx '$live', want '$mx'"
+}
+
+# $1 sender, $2 selector, $3 key, $4 return-path name, $5 its target.
 # Each record backs one DMARC check, so losing one shows nowhere else until the other breaks too.
 check_sender() {
-	live=$(dig +short TXT "$2._domainkey.$zone" | sed 's/" "//g; s/^"//; s/"$//')
-	[ "$live" = "$3" ] || fail "$2._domainkey.$zone does not hold the DKIM key declared for $1"
+	check_txt "$2._domainkey.$zone" "" "$3" "DKIM key for $1"
 	live=$(dig +short CNAME "$4.$zone")
 	[ "$live" = "$5." ] || fail "$4.$zone points at '$live', want $5 for $1"
 }
 
-jq -r '.mail.senders | to_entries[] | [.key, .value.dkim.selector, .value.dkim.record, .value.return_path.name, .value.return_path.target] | @tsv' \
-	infra/mail.auto.tfvars.json > "$tmp/senders"
+mx=$(declared '.mail.mx | sort | join(" ")')
+
+check_policy
+check_mx
+check_txt "$zone" "v=spf1 " "$(declared .mail.spf)" "SPF record"
+check_txt "$(declared .mail.dkim.selector)._domainkey.$zone" "" "$(declared .mail.dkim.record)" "DKIM key"
+check_tagged_txt "_dmarc.$zone" v=DMARC1 \
+	"p=$(declared .mail.dmarc.p)" "sp=$(declared .mail.dmarc.sp)" "rua=$(declared .mail.dmarc.rua)" \
+	"adkim=$(declared .mail.dmarc.adkim)" "aspf=$(declared .mail.dmarc.aspf)"
+check_tagged_txt "_smtp._tls.$zone" v=TLSRPTv1 "rua=$(declared .mail.tls_rpt.rua)"
+check_tagged_txt "_mta-sts.$zone" v=STSv1
+
+declared '.mail.senders | to_entries[] | [.key, .value.dkim.selector, .value.dkim.record, .value.return_path.name, .value.return_path.target] | @tsv' \
+	> "$tmp/senders"
 while IFS='	' read -r sender selector record name target; do
 	check_sender "$sender" "$selector" "$record" "$name" "$target"
 done < "$tmp/senders"
-
-records=$(dig +short TXT "_dmarc.$zone" | grep -c '^"v=DMARC1' || true)
-[ "$records" = 1 ] || fail "_dmarc.$zone holds $records DMARC records, want 1"
 
 [ "$failures" -eq 0 ] || exit 1
 echo "probe: ok"

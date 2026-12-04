@@ -17,6 +17,11 @@ resource "cloudflare_workers_script" "mta_sts" {
   content_sha256     = filesha256("${path.module}/../edge/mta-sts.js")
   compatibility_date = "2026-10-01"
 
+  # A Worker has no comment field: this shows against the version in its deployment history.
+  annotations = {
+    workers_message = local.comment
+  }
+
   # Declared off so a plan shows anyone turning request logs on in the dashboard.
   observability = {
     enabled = false

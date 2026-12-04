@@ -13,6 +13,13 @@ locals {
     { for sender in values(var.mail.senders) : sender.dkim.selector => sender.dkim.record },
   )
 
+  # Keyed by name, so two senders that claim the same one fail the plan as a duplicate key.
+  sender_return_paths = {
+    for path in flatten([
+      for sender in values(var.mail.senders) : [for name, target in sender.return_paths : { name = name, target = target }]
+    ]) : path.name => path.target
+  }
+
   # A TXT string holds at most 255 bytes (RFC 1035 §3.3).
   dkim_content = {
     for selector, record in local.dkim_records :
@@ -64,15 +71,21 @@ resource "cloudflare_dns_record" "sender_dkim" {
 
 # The envelope-from name is an alias, so the sender keeps its MX and SPF current itself.
 resource "cloudflare_dns_record" "sender_return_path" {
-  for_each = var.mail.senders
+  for_each = local.sender_return_paths
 
   zone_id = local.zone_id
-  name    = "${each.value.return_path.name}.${var.zone_name}"
+  name    = "${each.key}.${var.zone_name}"
   type    = "CNAME"
-  content = each.value.return_path.target
+  content = each.value
   proxied = false
   ttl     = 3600
   comment = local.comment
+}
+
+# The key was the sender while a sender had one return path; without this the record is deleted and made again.
+moved {
+  from = cloudflare_dns_record.sender_return_path["resend"]
+  to   = cloudflare_dns_record.sender_return_path["rsend"]
 }
 
 # Short TTL while the policy moves toward reject.

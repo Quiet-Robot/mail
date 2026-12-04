@@ -11,7 +11,7 @@ The DNS records that protect mail sent as `@quietrobot.ai`, as Terraform. They c
 | SPF | `quietrobot.ai` | which servers may send as the domain |
 | DKIM | `google._domainkey` | the public key that checks each message's signature |
 | DKIM, Resend | `resend._domainkey` | the same, for mail the app sends through Resend |
-| Return path, Resend | `rsend` | an alias to Resend, which answers for the bounce address of that mail |
+| Return path, Resend | `send`, `rsend` | aliases to Resend, which answers for that mail's bounce address: one for each of its two sending engines |
 | DMARC | `_dmarc` | what to do with a message that fails both, and where to send reports |
 | MTA-STS | `_mta-sts`, `mta-sts.quietrobot.ai` | deliver only over verified TLS, and only to the listed MX hosts |
 | TLS-RPT | `_smtp._tls` | where to report deliveries that failed TLS |

@@ -13,8 +13,8 @@ variables {
     dkim = { selector = "s1", record = "v=DKIM1;k=rsa;p=${join("", [for i in range(300) : "A"])}" }
     senders = {
       relay = {
-        dkim        = { selector = "s2", record = "p=BBBB" }
-        return_path = { name = "bounce", target = "bounce.relay.example" }
+        dkim         = { selector = "s2", record = "p=BBBB" }
+        return_paths = { bounce = "bounce.relay.example" }
       }
     }
     dmarc = {
@@ -48,7 +48,7 @@ run "publishes_the_declaration" {
   }
 
   assert {
-    condition     = cloudflare_dns_record.sender_return_path["relay"].name == "bounce.quietrobot.ai" && cloudflare_dns_record.sender_return_path["relay"].content == "bounce.relay.example"
+    condition     = cloudflare_dns_record.sender_return_path["bounce"].name == "bounce.quietrobot.ai" && cloudflare_dns_record.sender_return_path["bounce"].content == "bounce.relay.example"
     error_message = "A sender's return path must be an alias under the zone that points at the sender's host."
   }
 

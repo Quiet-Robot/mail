@@ -23,10 +23,7 @@ variable "mail" {
         selector = string
         record   = string
       })
-      return_path = object({
-        name   = string
-        target = string
-      })
+      return_paths = map(string)
     }))
     dmarc = object({
       p     = string

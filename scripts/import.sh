@@ -19,7 +19,8 @@ get "zones/$zone_id/dns_records?per_page=1000" | jq -r \
 	def sender_address:
 		. as $record | $senders | to_entries[] |
 		if $record.name == "\(.value.dkim.selector)._domainkey.\($zone)" then "cloudflare_dns_record.sender_dkim[\"\(.key)\"]"
-		elif $record.name == "\(.value.return_path.name).\($zone)" and $record.type == "CNAME" then "cloudflare_dns_record.sender_return_path[\"\(.key)\"]"
+		elif $record.type == "CNAME" then
+			.value.return_paths | keys[] | select($record.name == "\(.).\($zone)") | "cloudflare_dns_record.sender_return_path[\"\(.)\"]"
 		else empty end;
 	def address:
 		if .name == $zone and .type == "MX" then "cloudflare_dns_record.mx[\"\(.content)\"]"

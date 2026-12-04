@@ -68,12 +68,10 @@ check_policy() {
 	[ "$live" = "$mx" ] || fail "the policy at $url lists mx '$live', want '$mx'"
 }
 
-# $1 sender, $2 selector, $3 key, $4 return-path name, $5 its target.
-# Each record backs one DMARC check, so losing one shows nowhere else until the other breaks too.
-check_sender() {
-	check_txt "$2._domainkey.$zone" "" "$3" "DKIM key for $1"
-	live=$(dig +short CNAME "$4.$zone")
-	[ "$live" = "$5." ] || fail "$4.$zone points at '$live', want $5 for $1"
+# $1 sender, $2 return-path name, $3 its target.
+check_return_path() {
+	live=$(dig +short CNAME "$2.$zone")
+	[ "$live" = "$3." ] || fail "$2.$zone points at '$live', want $3 for $1"
 }
 
 mx=$(declared '.mail.mx | sort | join(" ")')
@@ -88,11 +86,17 @@ check_tagged_txt "_dmarc.$zone" v=DMARC1 \
 check_tagged_txt "_smtp._tls.$zone" v=TLSRPTv1 "rua=$(declared .mail.tls_rpt.rua)"
 check_tagged_txt "_mta-sts.$zone" v=STSv1
 
-declared '.mail.senders | to_entries[] | [.key, .value.dkim.selector, .value.dkim.record, .value.return_path.name, .value.return_path.target] | @tsv' \
-	> "$tmp/senders"
-while IFS='	' read -r sender selector record name target; do
-	check_sender "$sender" "$selector" "$record" "$name" "$target"
-done < "$tmp/senders"
+# A sender's key backs one DMARC check and its return paths the other, so losing one shows nowhere else.
+declared '.mail.senders | to_entries[] | [.key, .value.dkim.selector, .value.dkim.record] | @tsv' > "$tmp/keys"
+while IFS='	' read -r sender selector record; do
+	check_txt "$selector._domainkey.$zone" "" "$record" "DKIM key for $sender"
+done < "$tmp/keys"
+
+declared '.mail.senders | to_entries[] | .key as $sender | .value.return_paths | to_entries[] | [$sender, .key, .value] | @tsv' \
+	> "$tmp/return_paths"
+while IFS='	' read -r sender name target; do
+	check_return_path "$sender" "$name" "$target"
+done < "$tmp/return_paths"
 
 [ "$failures" -eq 0 ] || exit 1
 echo "probe: ok"

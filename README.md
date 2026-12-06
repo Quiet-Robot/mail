@@ -4,6 +4,9 @@
 
 The DNS records that protect mail sent as `@quietrobot.ai`, as Terraform. They cover every address on the domain.
 
+This repository is an export: the code is written in Quiet Robot's private monorepo and arrives here by pull
+request.
+
 ## How the records protect mail
 
 | Record | Name | Tells other mail servers |
